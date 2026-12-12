@@ -17,6 +17,9 @@ export function Contact() {
           </div>
         </div>
         <div className="contact-links">
+          <a href="mailto:jordiadoumie@gmail.com">
+            <span className="lbl">email</span><span>jordiadoumie@gmail.com</span><span className="arr">↗</span>
+          </a>
           <a href="https://github.com/joadoumie" target="_blank" rel="noreferrer">
             <span className="lbl">github</span><span>joadoumie</span><span className="arr">↗</span>
           </a>
