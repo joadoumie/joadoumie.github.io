@@ -6,12 +6,14 @@ export function Contact() {
   useReveal(ref);
   return (
     <section id="contact" className="shell contact">
+      <h2 className="section-label">
+        <span className="num">04</span><span>/ contact</span><span className="dash"></span>
+      </h2>
       <div className="contact-grid fade-in" ref={ref}>
         <div>
-          <h2>let's <span className="accent">talk shop.</span></h2>
+          <h3>let's <span className="accent">talk shop.</span></h3>
           <div className="sub">
-            i like talking about devex, agents, side projects, basketball, and where the
-            three intersect. inbox is always open.
+            working on a developer tool or a side project? i’d love to hear about it. basketball takes are welcome, too.
           </div>
         </div>
         <div className="contact-links">
@@ -31,7 +33,7 @@ export function Contact() {
       </div>
       <div className="colophon">
         <span>© {new Date().getFullYear()} jordi adoumie</span>
-        <span>built with care · jetbrains mono · monkeytype amber</span>
+        <a href="#top">back to top ↑</a>
       </div>
     </section>
   );

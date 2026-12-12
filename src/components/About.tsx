@@ -6,9 +6,9 @@ export function About() {
   useReveal(ref);
   return (
     <section id="about" className="shell">
-      <div className="section-label">
+      <h2 className="section-label">
         <span className="num">01</span><span>/ about</span><span className="dash"></span>
-      </div>
+      </h2>
       <div className="about-grid fade-in" ref={ref}>
         <div className="about-prose">
           <p>
@@ -18,12 +18,12 @@ export function About() {
           </p>
           <p>
             outside of work i write <span className="accent">open-source software</span>, post
-            videos about tooling and tech, and write a blog called <span className="accent">jordi rants</span>.
+            videos about tooling and tech, and write a blog called <a className="accent" href="https://joadoumie.github.io/jordi-rants/">jordi rants ↗</a>.
             i think the best products feel like instruments — quiet, fast, predictable, with
             depth that rewards practice.
           </p>
           <p className="mute">
-            also: a basketball obsessive. there are worse personality traits.
+            also a basketball obsessive. there are worse personality traits.
           </p>
         </div>
         <div className="statline">

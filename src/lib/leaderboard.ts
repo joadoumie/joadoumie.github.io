@@ -1,6 +1,3 @@
-// localStorage-backed leaderboard. The README points to Supabase as the next
-// step; for v1 we keep it local. Swap implementations here, not in the UI.
-
 export type Score = {
   name: string;
   wpm: number;
@@ -23,7 +20,12 @@ export const PINNED: Score = {
 export function loadBoard(): Score[] {
   try {
     const raw = localStorage.getItem(LEADERBOARD_KEY);
-    return raw ? (JSON.parse(raw) as Score[]) : [];
+    const stored: unknown = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(stored)) return [];
+    return stored.filter((row): row is Score =>
+      row && typeof row.name === 'string' && typeof row.when === 'string' &&
+      Number.isFinite(row.wpm) && Number.isFinite(row.acc)
+    ).sort((a, b) => b.wpm - a.wpm).slice(0, 50);
   } catch {
     return [];
   }
