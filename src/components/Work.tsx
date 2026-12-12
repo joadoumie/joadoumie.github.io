@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 import { useReveal } from '../hooks/useReveal';
+import { Icon } from './Icon';
 import { PROJECTS } from '../data/projects';
 
 export function Work() {
@@ -7,10 +8,10 @@ export function Work() {
   useReveal(ref);
   return (
     <section id="projects" className="shell">
-      <div className="section-label">
+      <h2 className="section-label">
         <span className="num">03</span><span>/ projects</span><span className="dash"></span>
-        <span style={{ color: 'var(--fg-mute)' }}>git log --oneline --no-merges</span>
-      </div>
+        <span>git log --oneline</span>
+      </h2>
       <div className="gitlog fade-in" ref={ref}>
         {PROJECTS.map((p) => (
           <a className="commit" key={p.hash} href={p.href} target="_blank" rel="noreferrer">
@@ -22,8 +23,8 @@ export function Work() {
             </div>
             <div className="meta">
               {p.tags.map((t) => <span className="tag" key={t}>{t}</span>)}
-              <span className="arrow">→</span>
             </div>
+            <Icon name="external"/>
           </a>
         ))}
       </div>

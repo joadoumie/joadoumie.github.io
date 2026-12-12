@@ -1,107 +1,95 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Leaderboard } from './Leaderboard';
 import { TerminalTakeover } from './TerminalTakeover';
 import { type Score, loadBoard, saveBoard } from '../lib/leaderboard';
 import { computeConsistency, countCorrect, makeWords } from '../lib/typing';
+import { Icon } from './Icon';
 
-type Props = { duration?: number };
-
-export function TypingTest({ duration = 15 }: Props) {
-  const [text, setText] = useState(() => makeWords(80));
+export function TypingTest({ duration = 15 }: { duration?: number }) {
+  const [text, setText] = useState(() => makeWords(100));
   const [typed, setTyped] = useState('');
-  const [started, setStarted] = useState(false);
-  const [active, setActive] = useState(false);
-  const [timeLeft, setTimeLeft] = useState(duration);
-  const [done, setDone] = useState(false);
-  const [focused, setFocused] = useState(false);
-  const [wpmHistory, setWpmHistory] = useState<number[]>([]);
-  const [submitName, setSubmitName] = useState('');
+  const [start, setStart] = useState<number | null>(null);
+  const [elapsed, setElapsed] = useState(0);
   const [submitted, setSubmitted] = useState(false);
   const [showBoard, setShowBoard] = useState(false);
-  const [board, setBoard] = useState<Score[]>(() => loadBoard());
-  const promptRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const startedAt = useRef(0);
+  const [board, setBoard] = useState<Score[]>(loadBoard);
+  const input = useRef<HTMLInputElement>(null);
+  const prompt = useRef<HTMLDivElement>(null);
+  const correct = useRef(0);
+  const samples = useRef<number[]>([]);
+  const refocus = useRef(false);
+  const done = elapsed >= duration;
 
-  // timer
+  // Keep one clock running through edits. Sample cumulative WPM once per
+  // second and cap elapsed time at the deadline, including after tab switches.
   useEffect(() => {
-    if (!active) return;
-    const id = window.setInterval(() => {
-      setTimeLeft((t) => {
-        if (t <= 1) {
-          window.clearInterval(id);
-          setActive(false);
-          setDone(true);
-          return 0;
-        }
-        return t - 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [active]);
-
-  // wpm sample once a second
-  useEffect(() => {
-    if (!active) return;
-    const id = window.setInterval(() => {
-      const elapsed = (performance.now() - startedAt.current) / 1000;
-      if (elapsed > 0) {
-        const correct = countCorrect(text, typed);
-        const wpm = Math.round(correct / 5 / (elapsed / 60));
-        setWpmHistory((h) => [...h, wpm]);
+    if (start === null || done) return;
+    const timer = window.setInterval(() => {
+      const seconds = Math.min(duration, (performance.now() - start) / 1000);
+      const history = samples.current;
+      while (history.length < Math.floor(seconds)) {
+        history.push(Math.round(correct.current * 12 / (history.length + 1)));
       }
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [active, typed, text]);
+      setElapsed(seconds);
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [start, duration, done]);
 
-  const onInputChange: React.ChangeEventHandler<HTMLInputElement> = (e) => {
-    if (done) return;
-    const newVal = e.target.value.slice(0, text.length);
-    if (!started && newVal.length > 0) {
-      setStarted(true);
-      setActive(true);
-      startedAt.current = performance.now();
+  useLayoutEffect(() => {
+    const box = prompt.current;
+    if (!box) return;
+    if (refocus.current) {
+      input.current?.focus({ preventScroll: true });
+      refocus.current = false;
     }
-    setTyped(newVal);
-  };
+    const followCaret = () => {
+      const caret = box.querySelector<HTMLElement>('.cur');
+      box.scrollTop = caret ? caret.offsetTop - box.clientHeight / 3 : box.scrollHeight;
+    };
+    followCaret();
+    const observer = new ResizeObserver(followCaret);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [typed, text, done]);
 
-  const onInputKeyDown: React.KeyboardEventHandler<HTMLInputElement> = (e) => {
-    // Prevent Tab from moving focus away during a test
-    if (e.key === 'Tab') e.preventDefault();
-  };
+  // A phone keyboard can shrink the visible viewport after focus has moved.
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const keepVisible = () => {
+      const box = prompt.current;
+      if (!box || document.activeElement !== input.current) return;
+      const rect = box.getBoundingClientRect();
+      const top = viewport.offsetTop + (document.querySelector('nav')?.clientHeight ?? 0) + 12;
+      if (rect.top < top || rect.bottom > viewport.offsetTop + viewport.height) {
+        window.scrollBy({ top: rect.top - top, behavior: 'instant' });
+      }
+    };
+    viewport.addEventListener('resize', keepVisible);
+    return () => viewport.removeEventListener('resize', keepVisible);
+  }, []);
 
-  // live stats
-  const elapsed = started ? Math.max(0.001, (performance.now() - startedAt.current) / 1000) : 0;
-  const correctSoFar = countCorrect(text, typed);
-  const liveWpm = started ? Math.round(correctSoFar / 5 / (elapsed / 60)) : 0;
-  const liveAcc = typed.length ? Math.round((correctSoFar / typed.length) * 100) : 100;
+  function update(value: string) {
+    const now = performance.now();
+    if (start !== null && now - start >= duration * 1000) return;
+    if (start === null && value) setStart(now);
+    correct.current = countCorrect(text, value);
+    setTyped(value);
+    if (value.length >= text.length - 100) setText(text + ' ' + makeWords(60));
+  }
 
-  // final results
-  const finalWpm = liveWpm;
-  const finalAcc = liveAcc;
-  const finalRaw = typed.length ? Math.round(typed.length / 5 / (elapsed / 60)) : 0;
-  const consistency = wpmHistory.length > 1 ? computeConsistency(wpmHistory) : 0;
+  const seconds = Math.max(1, elapsed);
+  const wpm = Math.round(correct.current * 12 / seconds);
+  const acc = typed.length ? Math.round(correct.current / typed.length * 100) : 0;
 
-  const submitScore = useCallback(
-    (nameOverride?: string) => {
-      // The terminal `submit <handle>` flow passes the name directly so we
-      // don't depend on a setSubmitName state update landing before the call —
-      // that race was producing "anonymous" entries even with a valid handle.
-      const raw = nameOverride ?? submitName;
-      const name = raw.trim().slice(0, 16) || 'anonymous';
-      const entry: Score = {
-        name,
-        wpm: finalWpm,
-        acc: finalAcc,
-        when: new Date().toISOString().slice(0, 10),
-      };
-      const next = [...board, entry].sort((a, b) => b.wpm - a.wpm).slice(0, 50);
-      setBoard(next);
-      saveBoard(next);
-      setSubmitted(true);
-    },
-    [submitName, finalWpm, finalAcc, board]
-  );
+  function submitScore(name: string) {
+    const entry = { name, wpm, acc, when: new Date().toISOString().slice(0, 10) };
+    const next = [...board, entry].sort((a, b) => b.wpm - a.wpm).slice(0, 50);
+    setBoard(next);
+    saveBoard(next);
+    setSubmitted(true);
+    return next;
+  }
 
   const clearBoard = () => {
     if (!confirm('Clear local leaderboard? (your scores only — joadoumie stays pinned)')) return;
@@ -109,137 +97,79 @@ export function TypingTest({ duration = 15 }: Props) {
     saveBoard([]);
   };
 
-  const reset = useCallback(() => {
-    setText(makeWords(80));
+  function reset(shuffle = false) {
+    if (shuffle) setText(makeWords(100));
     setTyped('');
-    setStarted(false);
-    setActive(false);
-    setTimeLeft(duration);
-    setDone(false);
-    setWpmHistory([]);
+    setStart(null);
+    setElapsed(0);
+    samples.current = [];
+    correct.current = 0;
     setSubmitted(false);
-    setSubmitName('');
-    startedAt.current = 0;
-    window.setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 0);
-  }, [duration]);
+    refocus.current = done;
+    input.current?.focus({ preventScroll: true });
+  }
 
-  // Prevent the mobile virtual keyboard from auto-scrolling the word prompt out
-  // of view. When the keyboard opens, iOS shrinks the visual viewport and scrolls
-  // the focused element (the full-height hidden input) into view — pushing the
-  // visible words upward. We suppress the browser's auto-scroll with
-  // `preventScroll: true` on focus() and then manually re-anchor the prompt when
-  // the viewport resizes (i.e. keyboard opens/closes).
-  useEffect(() => {
-    const viewport = window.visualViewport;
-    if (!viewport) return;
-
-    let rafId: number;
-    const handleResize = () => {
-      if (document.activeElement !== inputRef.current || !promptRef.current) return;
-      cancelAnimationFrame(rafId);
-      rafId = requestAnimationFrame(() => {
-        if (!promptRef.current) return;
-        const rect = promptRef.current.getBoundingClientRect();
-        // Scroll the page so the prompt top sits ~20 px below the viewport top.
-        window.scrollBy({ top: rect.top - 20, behavior: 'smooth' });
-      });
-    };
-
-    viewport.addEventListener('resize', handleResize);
-    return () => {
-      viewport.removeEventListener('resize', handleResize);
-      cancelAnimationFrame(rafId);
-    };
-  }, []);
+  const characters = useMemo(() => Array.from(text, (char, i) => {
+    const state = i === typed.length ? 'cur' : i > typed.length ? '' : typed[i] === char ? 'ok' : 'bad';
+    return <span key={i} className={state}>{char}</span>;
+  }), [text, typed]);
 
   if (done) {
-    return (
-      <TerminalTakeover
-        finalWpm={finalWpm}
-        finalAcc={finalAcc}
-        finalRaw={finalRaw}
-        consistency={consistency}
-        chars={typed.length}
-        elapsed={Math.round(elapsed)}
-        board={board}
-        submitted={submitted}
-        setSubmitName={setSubmitName}
-        submitScore={submitScore}
-        onRestart={reset}
-      />
-    );
+    return <TerminalTakeover
+      finalWpm={wpm}
+      finalAcc={acc}
+      finalRaw={Math.round(typed.length * 12 / duration)}
+      consistency={computeConsistency(samples.current)}
+      chars={typed.length}
+      elapsed={duration}
+      board={board}
+      submitted={submitted}
+      submitScore={submitScore}
+      onRestart={() => reset(true)}
+    />;
   }
 
   return (
     <div className="mt-test">
       <div className="mt-test-head">
-        <div>15s · english · live</div>
+        <div><span className="accent">$</span> type <span className="language">--english</span></div>
         <div className="live-stats">
-          <span>wpm <b>{started ? liveWpm : '—'}</b></span>
-          <span>acc <b>{started ? liveAcc + '%' : '—'}</b></span>
-          <span>time <b>{timeLeft}s</b></span>
+          <span>wpm <b>{start !== null ? wpm : '—'}</b></span>
+          <span>acc <b>{start !== null ? acc + '%' : '—'}</b></span>
+          <span>time <b>{Math.ceil(duration - elapsed)}s</b></span>
         </div>
       </div>
-
       <div className="mt-stage">
-        <div
-          className="mt-prompt"
-          ref={promptRef}
-          onClick={() => inputRef.current?.focus({ preventScroll: true })}
-        >
-          <input
-            ref={inputRef}
-            type="text"
-            className="mt-hidden-input"
-            value={typed}
-            onChange={onInputChange}
-            onKeyDown={onInputKeyDown}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
-            autoComplete="off"
-            autoCorrect="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            onPaste={(e) => e.preventDefault()}
-            aria-label="typing input"
-          />
-          {renderPrompt(text, typed, !done && focused)}
-          {!focused && (
-            <div className="mt-prompt-hint">
-              <span className="mt-prompt-hint-mouse">click or press <span className="key">Tab</span> to type</span>
-              <span className="mt-prompt-hint-touch">tap to type</span>
-            </div>
-          )}
+        <input ref={input} className="mt-input" aria-label={`Type for ${duration} seconds`} aria-describedby="words"
+          autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
+          onPaste={e => e.preventDefault()} onDrop={e => e.preventDefault()}
+          onChange={e => update(e.target.value)} value={typed}
+          onFocus={e => {
+            e.target.setSelectionRange(typed.length, typed.length);
+            e.target.scrollIntoView({ block: 'center' });
+          }}
+          onSelect={e => {
+            const el = e.currentTarget;
+            if (el.selectionStart !== typed.length || el.selectionEnd !== typed.length) {
+              el.setSelectionRange(typed.length, typed.length);
+            }
+          }}
+        />
+        <div id="words" className="mt-prompt" ref={prompt}>
+          {characters}
         </div>
       </div>
-
+      <div className="mt-progress" style={{transform: `scaleX(${1 - elapsed / duration})`}}/>
       <div className="mt-controls">
-        <button onClick={reset}>↻ restart</button>
-        <button onClick={() => { setText(makeWords(80)); setTyped(''); setStarted(false); setActive(false); setTimeLeft(duration); setWpmHistory([]); setSubmitted(false); setSubmitName(''); }}>
-          ⤳ new words
+        <button onClick={() => reset()}><Icon name="reset" size={15}/>restart</button>
+        <button onClick={() => reset(true)}><Icon name="shuffle" size={15}/>new words</button>
+        <button aria-expanded={showBoard} onClick={() => setShowBoard(!showBoard)}>
+          <Icon name="trophy" size={15}/>{showBoard ? 'close board' : 'leaderboard'}
         </button>
-        <button onClick={() => setShowBoard((v) => !v)}>
-          {showBoard ? '× close board' : '☰ leaderboard'}
-        </button>
-        <span className="spacer"></span>
-        <span style={{ color: 'var(--fg-mute)' }}>pb to beat · <span style={{ color: 'var(--accent)' }}>129 wpm / 99%</span></span>
+        <span className="type-hint">tap the words to {start === null ? 'start' : 'resume'}</span>
+        <span className="focus-hint">{start === null ? 'timer starts on first key' : 'typing…'}</span>
       </div>
-
       {showBoard && <Leaderboard board={board} onClear={clearBoard} />}
     </div>
   );
 }
-
-function renderPrompt(text: string, typed: string, showCursor: boolean) {
-  const chars = [];
-  for (let i = 0; i < text.length; i++) {
-    let cls = 'ch';
-    if (i < typed.length) {
-      cls += typed[i] === text[i] ? ' ok' : ' bad';
-    }
-    if (i === typed.length && showCursor) cls += ' cur';
-    chars.push(<span key={i} className={cls}>{text[i]}</span>);
-  }
-  return chars;
-}
-

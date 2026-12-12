@@ -1,15 +1,16 @@
 :root {
-  --bg: #0e0e10;
-  --bg-1: #131316;
-  --bg-2: #1a1a1d;
-  --bg-3: #232327;
-  --line: #26262b;
-  --fg: #d1d0c5;
-  --fg-dim: #8a8a85;
-  --fg-mute: #5a5a55;
-  --accent: #e2b714;
-  --accent-dim: #a3831a;
-  --error: #ca4754;
+  color-scheme: dark;
+  --bg: #101013;
+  --bg-1: #17171c;
+  --bg-2: #202026;
+  --line: #313137;
+  --fg: #efeee7;
+  --fg-dim: #b6b5bb;
+  --fg-mute: #95949d;
+  --accent: #f5bf35;
+  --error: #ff797f;
   --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-  --measure: 1100px;
+  --measure: 1220px;
+  --pad: clamp(20px, 4vw, 52px);
+  --nav: 76px;
 }

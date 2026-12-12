@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Score } from '../lib/leaderboard';
 import { PINNED } from '../lib/leaderboard';
 
-type Verdict = 'NEW_PB' | 'FAST' | 'OK' | 'SLOW';
+type Verdict = 'BEAT_HOST' | 'FAST' | 'OK' | 'SLOW';
 type VerdictClass = 'ok' | 'warn' | 'dim';
 
 type ScriptEntry =
@@ -25,8 +25,7 @@ type Props = {
   elapsed: number;
   board: Score[];
   submitted: boolean;
-  setSubmitName: (name: string) => void;
-  submitScore: (nameOverride?: string) => void;
+  submitScore: (name: string) => Score[];
   onRestart: () => void;
 };
 
@@ -39,17 +38,13 @@ export function TerminalTakeover({
   elapsed,
   board,
   submitted,
-  setSubmitName,
   submitScore,
   onRestart,
 }: Props) {
-  const others = [...board]
-    .sort((a, b) => b.wpm - a.wpm)
-    .filter((e) => !(e.name === PINNED.name && e.wpm === PINNED.wpm));
-  const rows = [PINNED, ...others].slice(0, 8);
+  const rows = useMemo(() => topRows(board), [board]);
 
   const verdict: Verdict =
-    finalWpm >= 129 ? 'NEW_PB' : finalWpm >= 100 ? 'FAST' : finalWpm >= 70 ? 'OK' : 'SLOW';
+    finalWpm > PINNED.wpm ? 'BEAT_HOST' : finalWpm >= 100 ? 'FAST' : finalWpm >= 70 ? 'OK' : 'SLOW';
   const verdictClass: VerdictClass =
     finalWpm >= 100 ? 'ok' : finalWpm >= 70 ? 'warn' : 'dim';
 
@@ -81,21 +76,32 @@ export function TerminalTakeover({
     out.push({ kind: 'lb', rows });
     out.push({ kind: 'hint' });
     return out;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [finalWpm, finalAcc, finalRaw, consistency, chars, elapsed, board.length, verdict, verdictClass]);
+  }, [finalWpm, finalAcc, finalRaw, consistency, chars, elapsed, rows, verdict, verdictClass]);
 
   const [step, setStep] = useState(0);
   const [typing, setTyping] = useState('');
   const [userLog, setUserLog] = useState<ScriptEntry[]>([]);
   const [cmdBuf, setCmdBuf] = useState('');
-  const [shellActive, setShellActive] = useState(false);
+  const [cleared, setCleared] = useState(false);
+  const shellActive = step >= script.length;
+  const command = useRef<HTMLInputElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
-  const shellInputRef = useRef<HTMLInputElement>(null);
+
+  // Reveal the taller result panel only if the visitor is still taking the test.
+  useEffect(() => {
+    const panel = wrapRef.current?.parentElement;
+    if (!panel) return;
+    const { top, bottom } = panel.getBoundingClientRect();
+    if (top >= 0 && top < window.innerHeight && bottom > window.innerHeight) {
+      panel.scrollIntoView({ block: 'center' });
+    }
+  }, []);
 
   // play through scripted intro
   useEffect(() => {
-    if (step >= script.length) {
-      setShellActive(true);
+    if (shellActive) return;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setStep(script.length);
       return;
     }
     const cur = script[step];
@@ -107,38 +113,26 @@ export function TerminalTakeover({
         setTyping(cur.text.slice(0, i));
         if (i >= cur.text.length) {
           window.clearInterval(id);
-          window.setTimeout(() => setStep((s) => s + 1), 200);
+          setStep((s) => s + 1);
         }
-      }, 26);
+      }, 18);
       return () => window.clearInterval(id);
     } else {
-      const t = window.setTimeout(() => setStep((s) => s + 1), 280);
+      const t = window.setTimeout(() => setStep((s) => s + 1), 140);
       return () => window.clearTimeout(t);
     }
-  }, [step, script]);
+  }, [step, script, shellActive]);
 
-  // global keyboard handler for the live shell
+  // Keep keyboard input scoped to the terminal. Never reclaim focus after
+  // someone has navigated away during the results animation.
   useEffect(() => {
-    if (!shellActive) return;
-    const handler = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        runCommand(cmdBuf.trim());
-        setCmdBuf('');
-      } else if (e.key === 'Backspace') {
-        e.preventDefault();
-        setCmdBuf((b) => b.slice(0, -1));
-      } else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey) {
-        e.preventDefault();
-        setCmdBuf((b) => (b.length < 60 ? b + e.key : b));
+    if (shellActive && document.activeElement === document.body) {
+      const rect = wrapRef.current?.getBoundingClientRect();
+      if (rect && rect.top > 0 && rect.bottom < window.innerHeight) {
+        command.current?.focus({ preventScroll: true });
       }
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shellActive, cmdBuf]);
+    }
+  }, [shellActive]);
 
   // autoscroll to bottom as content arrives
   useEffect(() => {
@@ -153,9 +147,7 @@ export function TerminalTakeover({
     const [cmd, ...args] = raw.split(/\s+/);
     const next: ScriptEntry[] = [{ kind: 'cmd', text: raw }];
     if (cmd === 'play-again' || cmd === 'play_again' || cmd === 'restart') {
-      next.push({ kind: 'out', text: 'starting new session...' });
-      setUserLog((l) => [...l, ...next]);
-      window.setTimeout(() => onRestart(), 400);
+      onRestart();
       return;
     }
     if (cmd === 'submit') {
@@ -165,21 +157,7 @@ export function TerminalTakeover({
       } else if (submitted) {
         next.push({ kind: 'err', text: 'already submitted this session' });
       } else {
-        // pass the name directly so we don't race a setSubmitName state update
-        setSubmitName(name);
-        submitScore(name);
-        // compute the post-submit rows synchronously — board prop hasn't
-        // re-rendered yet, so we can't reuse the top-level `rows` constant
-        const newEntry: Score = {
-          name,
-          wpm: finalWpm,
-          acc: finalAcc,
-          when: new Date().toISOString().slice(0, 10),
-        };
-        const updated = [...board, newEntry]
-          .sort((a, b) => b.wpm - a.wpm)
-          .filter((e) => !(e.name === PINNED.name && e.wpm === PINNED.wpm));
-        const updatedRows = [PINNED, ...updated].slice(0, 8);
+        const updatedRows = topRows(submitScore(name));
         next.push({ kind: 'ok', text: `✓ ${name} → leaderboard.txt` });
         next.push({ kind: 'lb', rows: updatedRows });
       }
@@ -198,6 +176,7 @@ export function TerminalTakeover({
         verdictClass,
       });
     } else if (cmd === 'clear' || cmd === 'cls') {
+      setCleared(true);
       setUserLog([]);
       return;
     } else if (cmd === 'help' || cmd === '?') {
@@ -210,12 +189,12 @@ export function TerminalTakeover({
     setUserLog((l) => [...l, ...next]);
   };
 
-  const intro = script.slice(0, step);
+  const intro = cleared ? [] : script.slice(0, step);
   const current = script[step];
   const showingTypingCmd = current && current.kind === 'cmd';
 
   return (
-    <div className="term-takeover" onClick={() => { wrapRef.current?.focus?.(); shellInputRef.current?.focus(); }}>
+    <div className="term-takeover">
       <div className="term-bar">
         <div className="term-dots">
           <span className="td td-r"></span>
@@ -229,13 +208,9 @@ export function TerminalTakeover({
           <span>{finalAcc}% acc</span>
         </div>
       </div>
-      <div className="term-body" ref={wrapRef}>
-        <div className="term-line term-out term-banner">
-          <span className="dim">$ session restored ·</span>{' '}
-          <span className="val">
-            {new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-          </span>
-        </div>
+      <div className="term-body" ref={wrapRef} onClick={() => {
+        if (!window.getSelection()?.toString()) command.current?.focus();
+      }}>
         {intro.map((entry, idx) => (
           <TermEntry key={'i' + idx} entry={entry} />
         ))}
@@ -252,40 +227,31 @@ export function TerminalTakeover({
           <TermEntry key={'u' + idx} entry={entry} />
         ))}
         {shellActive && (
-          <div className="term-line term-cmd term-live">
+          <form className="term-line term-cmd term-live" onSubmit={e => {
+            e.preventDefault();
+            runCommand(cmdBuf.trim());
+            setCmdBuf('');
+          }}>
             <Prompt />
-            <span className="term-text">
-              {cmdBuf}
-              <span className="term-cursor">█</span>
-            </span>
-          </div>
+            <input ref={command} value={cmdBuf} maxLength={60} aria-label="Terminal command"
+              autoCapitalize="off" autoComplete="off" autoCorrect="off" spellCheck={false}
+              placeholder="type help" onChange={e => setCmdBuf(e.target.value)}/>
+          </form>
         )}
       </div>
-      {shellActive && (
-        <input
-          ref={shellInputRef}
-          type="text"
-          className="mt-hidden-input"
-          value={cmdBuf}
-          onChange={(e) => setCmdBuf(e.target.value.slice(0, 60))}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              runCommand(cmdBuf.trim());
-              setCmdBuf('');
-            } else if (e.key === 'Tab') {
-              e.preventDefault();
-            }
-          }}
-          autoComplete="off"
-          autoCorrect="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          aria-label="terminal input"
-        />
-      )}
+      <div className="term-actions">
+        <button onClick={onRestart}>↻ play again</button>
+        {shellActive ? <>
+          <button onClick={() => runCommand('results')}>results</button>
+          <button onClick={() => runCommand('help')}>help</button>
+        </> : <button onClick={() => setStep(script.length)}>skip intro</button>}
+      </div>
     </div>
   );
+}
+
+function topRows(board: Score[]) {
+  return [PINNED, ...board.filter(e => !(e.name === PINNED.name && e.wpm === PINNED.wpm))].slice(0, 8);
 }
 
 function Prompt() {
@@ -380,14 +346,7 @@ function TermEntry({ entry }: { entry: ScriptEntry }) {
   if (entry.kind === 'hint') {
     return (
       <div className="term-block term-hint-block">
-        <div className="term-line term-out dim">─────────────────────────────────────</div>
-        <div className="term-line term-out">
-          type <span className="val">play-again</span> to run a new session,{' '}
-          <span className="val">leaderboard</span> to reprint scores,{' '}
-          <span className="val">submit &lt;handle&gt;</span> to save, or{' '}
-          <span className="val">help</span> for more
-        </div>
-        <div className="term-line term-out dim">─────────────────────────────────────</div>
+        type <span className="val">submit &lt;handle&gt;</span> to save locally or <span className="val">help</span> for commands.
       </div>
     );
   }

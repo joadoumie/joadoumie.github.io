@@ -8,10 +8,10 @@ export function Monkeytype() {
   useReveal(ref);
   return (
     <section id="type" className="shell">
-      <div className="section-label">
+      <h2 className="section-label">
         <span className="num">02</span><span>/ type</span><span className="dash"></span>
-        <span style={{ color: 'var(--fg-mute)' }}>monkeytype.com/profile/joadoumie</span>
-      </div>
+        <a href="https://monkeytype.com/profile/joadoumie" target="_blank" rel="noreferrer">monkeytype ↗</a>
+      </h2>
       <div className="fade-in" ref={ref}>
         <StatsCard />
         <TypingTest duration={15} />
