@@ -34,6 +34,14 @@ export const PROJECTS: Project[] = [
   },
   {
     glyph: '●',
+    hash: '687ac92',
+    title: 'jordi-evals · testing coding agents',
+    desc: 'i give different models and harnesses the same prompt and score what they build.',
+    tags: ['ai', 'astro', 'react'],
+    href: 'https://joadoumie.github.io/jordi-evals/',
+  },
+  {
+    glyph: '●',
     hash: '0b9e44d',
     title: 'youtube · jordi adoumie',
     desc: 'videos about software engineering, devex, and the tools i use to work. less tutorial, more shop talk.',
