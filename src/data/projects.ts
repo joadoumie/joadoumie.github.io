@@ -37,7 +37,7 @@ export const PROJECTS: Project[] = [
     hash: '687ac92',
     title: 'jordi-evals · testing coding agents',
     desc: 'i give different models and harnesses the same prompt and score what they build.',
-    tags: ['ai', 'astro', 'react'],
+    tags: ['models', 'evals'],
     href: 'https://joadoumie.github.io/jordi-evals/',
   },
   {
